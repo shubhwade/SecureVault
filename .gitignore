@@ -1,0 +1,39 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.pytest_cache/
+.pyre/
+.mypy_cache/
+.coverage
+coverage.*
+htmlcov/
+*.egg-info/
+*.egg
+pip-wheel-metadata/
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv/
+.python-version
+
+# Vercel / build output
+.vercel/
+.vercel_build_output/
+
+# dotenv
+.env
+.env.*
+
+# IDE/editor
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# OS files
+Thumbs.db

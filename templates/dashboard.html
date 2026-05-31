@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — SecureVault{% endblock %}
+
+{% block body %}
+<div class="dashboard-layout">
+    <!-- Navigation -->
+    <nav class="dashboard-nav">
+        <div class="nav-brand">
+            <div class="nav-brand-icon">🏦</div>
+            <span>SecureVault</span>
+        </div>
+        <div class="nav-actions">
+            <span id="nav-username" class="nav-user"></span>
+            <button id="logout-btn" class="btn-logout" onclick="handleLogout()">Sign Out</button>
+        </div>
+    </nav>
+
+    <!-- Content -->
+    <div class="dashboard-content">
+        <div class="dashboard-welcome">
+            <p>Welcome back, <span id="welcome-username">User</span> <span style="font-size: 1.2em;">👋</span></p>
+            <h1>Your Accounts</h1>
+        </div>
+
+        <div class="banking-grid">
+            <!-- Balance Card -->
+            <div class="dashboard-card balance-card">
+                <div class="card-subtitle">Total Balance</div>
+                <div class="balance-amount">$124,500.00</div>
+                <div class="balance-trend">
+                    <span class="trend-icon">↑</span>
+                    <span class="trend-value">+$2,450.50</span>
+                    <span class="trend-label">this month</span>
+                </div>
+                
+                <div class="quick-actions">
+                    <button class="action-btn">
+                        <span class="action-icon">💸</span>
+                        <span>Send</span>
+                    </button>
+                    <button class="action-btn">
+                        <span class="action-icon">📥</span>
+                        <span>Request</span>
+                    </button>
+                    <button class="action-btn">
+                        <span class="action-icon">📄</span>
+                        <span>Statement</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Recent Transactions Card -->
+            <div class="dashboard-card transactions-card">
+                <div class="card-header-flex">
+                    <h3 class="card-title">Recent Transactions</h3>
+                    <button class="btn-link">View All</button>
+                </div>
+                <div class="transactions-list">
+                    <div class="transaction-item">
+                        <div class="tx-icon">☕</div>
+                        <div class="tx-details">
+                            <div class="tx-title">Artisan Coffee</div>
+                            <div class="tx-date">Today, 9:24 AM</div>
+                        </div>
+                        <div class="tx-amount negative">-$4.50</div>
+                    </div>
+                    <div class="transaction-item">
+                        <div class="tx-icon">🛒</div>
+                        <div class="tx-details">
+                            <div class="tx-title">Whole Foods Market</div>
+                            <div class="tx-date">Yesterday, 4:15 PM</div>
+                        </div>
+                        <div class="tx-amount negative">-$124.30</div>
+                    </div>
+                    <div class="transaction-item">
+                        <div class="tx-icon">💼</div>
+                        <div class="tx-details">
+                            <div class="tx-title">Stripe Payout</div>
+                            <div class="tx-date">Oct 24, 11:00 AM</div>
+                        </div>
+                        <div class="tx-amount positive">+$4,250.00</div>
+                    </div>
+                    <div class="transaction-item">
+                        <div class="tx-icon">📱</div>
+                        <div class="tx-details">
+                            <div class="tx-title">Apple Store</div>
+                            <div class="tx-date">Oct 22, 2:30 PM</div>
+                        </div>
+                        <div class="tx-amount negative">-$99.00</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Account Info Summary -->
+            <div class="dashboard-card summary-card">
+                <h3 class="card-title" style="margin-bottom: 24px;">Account Summary</h3>
+                
+                <div class="summary-item">
+                    <div class="summary-icon">🏦</div>
+                    <div class="summary-details">
+                        <div class="summary-title">Checking Account</div>
+                        <div class="summary-subtitle">•••• 4529</div>
+                    </div>
+                    <div class="summary-value">$24,500.00</div>
+                </div>
+                
+                <div class="summary-item">
+                    <div class="summary-icon">📈</div>
+                    <div class="summary-details">
+                        <div class="summary-title">Savings Account</div>
+                        <div class="summary-subtitle">•••• 8831</div>
+                    </div>
+                    <div class="summary-value">$100,000.00</div>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="card-value">
+                    <span class="label">Profile Connected</span>
+                    <span class="value" id="profile-email">—</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Check authentication
+    const token = localStorage.getItem('token');
+    const username = localStorage.getItem('username');
+
+    if (!token) {
+        window.location.href = '/login';
+    }
+
+    // Set username in UI
+    if (username) {
+        document.getElementById('welcome-username').textContent = username;
+        document.getElementById('nav-username').textContent = username;
+    }
+
+    // Fetch profile data
+    async function loadProfile() {
+        try {
+            const res = await fetch('/api/profile', {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+
+            if (res.ok) {
+                const data = await res.json();
+                const user = data.user;
+                document.getElementById('profile-username').textContent = user.username;
+                document.getElementById('profile-email').textContent = user.email;
+                document.getElementById('profile-id').textContent = user.user_id;
+                document.getElementById('welcome-username').textContent = user.username;
+                document.getElementById('nav-username').textContent = user.username;
+            } else {
+                // Token expired or invalid
+                handleLogout();
+            }
+        } catch (err) {
+            console.error('Failed to load profile:', err);
+        }
+    }
+
+    // Logout handler
+    function handleLogout() {
+        localStorage.removeItem('token');
+        localStorage.removeItem('username');
+        sessionStorage.clear();
+        window.location.href = '/login';
+    }
+
+    // Load profile on startup
+    loadProfile();
+
+    // Refresh token check (optional — refresh before expiry)
+    setInterval(loadProfile, 600000); // Every 10 minutes
+</script>
+{% endblock %}

@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Sign In — SecureVault{% endblock %}
+
+{% block body %}
+<div class="auth-layout">
+    <!-- Left Panel — Branding -->
+    <div class="auth-panel-left">
+        <div class="brand">
+            <div class="brand-icon">🏦</div>
+            <h1>SecureVault</h1>
+            <p>Banking-grade two-factor authentication protecting your financial data.</p>
+
+            <div class="brand-features">
+                <div class="brand-feature">
+                    <div class="feature-icon">🔐</div>
+                    <span>Redis-backed OTP with 5-minute TTL</span>
+                </div>
+                <div class="brand-feature">
+                    <div class="feature-icon">🛡️</div>
+                    <span>Bcrypt-hashed OTP storage</span>
+                </div>
+                <div class="brand-feature">
+                    <div class="feature-icon">⏱️</div>
+                    <span>Automatic brute-force lockout</span>
+                </div>
+                <div class="brand-feature">
+                    <div class="feature-icon">🔑</div>
+                    <span>JWT token authentication</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Panel — Login Form -->
+    <div class="auth-panel-right">
+        <div class="auth-card">
+            <div class="auth-card-header">
+                <h2>Welcome back</h2>
+                <p>Enter your credentials to access your account.</p>
+            </div>
+
+            <div id="login-alert"></div>
+
+            <form id="login-form" autocomplete="off">
+                <div class="form-group">
+                    <label class="form-label" for="username">Username</label>
+                    <input
+                        type="text"
+                        id="username"
+                        class="form-input"
+                        placeholder="Enter your username"
+                        required
+                        autocomplete="username"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="password">Password</label>
+                    <div class="password-wrapper">
+                        <input
+                            type="password"
+                            id="password"
+                            class="form-input"
+                            placeholder="Enter your password"
+                            required
+                            autocomplete="current-password"
+                        >
+                        <button type="button" class="password-toggle" onclick="togglePassword('password', this)" aria-label="Toggle password visibility">
+                            👁️
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" id="login-btn" class="btn btn-primary">
+                    <span id="login-btn-text">Sign In</span>
+                </button>
+            </form>
+
+            <div class="auth-footer">
+                <p>Don't have an account? <a href="/register">Create one</a></p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Check if already authenticated
+    if (localStorage.getItem('token')) {
+        window.location.href = '/dashboard';
+    }
+
+    const form = document.getElementById('login-form');
+    const btn = document.getElementById('login-btn');
+    const btnText = document.getElementById('login-btn-text');
+    const alertBox = document.getElementById('login-alert');
+
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const username = document.getElementById('username').value.trim();
+        const password = document.getElementById('password').value;
+
+        if (!username || !password) {
+            showAlert(alertBox, 'Please fill in all fields.', 'error');
+            return;
+        }
+
+        setLoading(btn, btnText, true, 'Verifying...');
+
+        try {
+            const res = await apiPost('/api/login', { username, password });
+
+            if (res.ok) {
+                const data = await res.json();
+                // Store user_id and email for OTP verification page
+                sessionStorage.setItem('pending_user_id', data.user_id);
+                sessionStorage.setItem('pending_email', data.email);
+                showToast('OTP Sent', data.message, 'success');
+                setTimeout(() => window.location.href = '/verify', 800);
+            } else {
+                const data = await res.json();
+                showAlert(alertBox, data.error || 'Login failed.', 'error');
+            }
+        } catch (err) {
+            showAlert(alertBox, 'Connection error. Please try again.', 'error');
+        } finally {
+            setLoading(btn, btnText, false, 'Sign In');
+        }
+    });
+</script>
+{% endblock %}

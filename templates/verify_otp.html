@@ -1,0 +1,286 @@
+{% extends "base.html" %}
+{% block title %}Verify OTP — SecureVault{% endblock %}
+
+{% block body %}
+<div class="auth-layout">
+    <!-- Left Panel — Branding -->
+    <div class="auth-panel-left">
+        <div class="brand">
+            <div class="brand-icon">🔐</div>
+            <h1>Two-Factor Verification</h1>
+            <p>An extra layer of security to protect your banking account.</p>
+
+            <div class="brand-features">
+                <div class="brand-feature">
+                    <div class="feature-icon">⏱️</div>
+                    <span>OTP expires in 5 minutes (Redis TTL)</span>
+                </div>
+                <div class="brand-feature">
+                    <div class="feature-icon">🔢</div>
+                    <span>6-digit cryptographically secure code</span>
+                </div>
+                <div class="brand-feature">
+                    <div class="feature-icon">🚫</div>
+                    <span>3 attempts before 15-minute lockout</span>
+                </div>
+                <div class="brand-feature">
+                    <div class="feature-icon">♻️</div>
+                    <span>One-time use — deleted after verification</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Panel — OTP Form -->
+    <div class="auth-panel-right">
+        <div class="auth-card">
+            <div class="auth-card-header">
+                <h2>Enter verification code</h2>
+                <p>We sent a 6-digit code to your registered email.</p>
+            </div>
+
+            <div id="otp-email-display" class="otp-email-info" style="display:none;">
+                <p>Code sent to <span id="masked-email" class="email"></span></p>
+            </div>
+
+            <div id="otp-alert"></div>
+
+            <!-- Timer -->
+            <div class="otp-timer">
+                <div id="otp-timer-display" class="timer-display">5:00</div>
+                <div class="timer-label">Time remaining</div>
+            </div>
+
+            <!-- OTP Digit Inputs -->
+            <form id="otp-form">
+                <div class="otp-container" id="otp-container">
+                    <input type="text" class="otp-digit" maxlength="1" inputmode="numeric" pattern="[0-9]" data-index="0" aria-label="Digit 1" autocomplete="off">
+                    <input type="text" class="otp-digit" maxlength="1" inputmode="numeric" pattern="[0-9]" data-index="1" aria-label="Digit 2" autocomplete="off">
+                    <input type="text" class="otp-digit" maxlength="1" inputmode="numeric" pattern="[0-9]" data-index="2" aria-label="Digit 3" autocomplete="off">
+                    <input type="text" class="otp-digit" maxlength="1" inputmode="numeric" pattern="[0-9]" data-index="3" aria-label="Digit 4" autocomplete="off">
+                    <input type="text" class="otp-digit" maxlength="1" inputmode="numeric" pattern="[0-9]" data-index="4" aria-label="Digit 5" autocomplete="off">
+                    <input type="text" class="otp-digit" maxlength="1" inputmode="numeric" pattern="[0-9]" data-index="5" aria-label="Digit 6" autocomplete="off">
+                </div>
+
+                <button type="submit" id="verify-btn" class="btn btn-primary" disabled>
+                    <span id="verify-btn-text">Verify Code</span>
+                </button>
+            </form>
+
+            <!-- Resend -->
+            <div class="resend-section">
+                <p class="resend-text">Didn't receive the code?</p>
+                <button type="button" id="resend-btn" class="btn-link" onclick="resendOTP()">
+                    Resend Code
+                </button>
+                <p id="resend-cooldown" class="resend-cooldown" style="display:none;"></p>
+            </div>
+
+            <div class="auth-footer">
+                <p><a href="/login">← Back to login</a></p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const userId = sessionStorage.getItem('pending_user_id');
+    const maskedEmail = sessionStorage.getItem('pending_email');
+
+    // Redirect if no pending verification
+    if (!userId) {
+        window.location.href = '/login';
+    }
+
+    // Show masked email
+    if (maskedEmail) {
+        document.getElementById('masked-email').textContent = maskedEmail;
+        document.getElementById('otp-email-display').style.display = 'block';
+    }
+
+    // ── OTP Input Logic ──────────────────────────────────
+    const digits = document.querySelectorAll('.otp-digit');
+    const verifyBtn = document.getElementById('verify-btn');
+    const verifyBtnText = document.getElementById('verify-btn-text');
+    const otpAlert = document.getElementById('otp-alert');
+
+    digits.forEach((input, idx) => {
+        input.addEventListener('input', (e) => {
+            const val = e.target.value.replace(/\D/g, '');
+            e.target.value = val;
+
+            if (val && idx < digits.length - 1) {
+                digits[idx + 1].focus();
+            }
+
+            if (val) {
+                input.classList.add('filled');
+            } else {
+                input.classList.remove('filled');
+            }
+
+            updateVerifyButton();
+        });
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Backspace' && !input.value && idx > 0) {
+                digits[idx - 1].focus();
+                digits[idx - 1].value = '';
+                digits[idx - 1].classList.remove('filled');
+                updateVerifyButton();
+            }
+        });
+
+        // Handle paste
+        input.addEventListener('paste', (e) => {
+            e.preventDefault();
+            const pasted = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6);
+            pasted.split('').forEach((char, i) => {
+                if (digits[i]) {
+                    digits[i].value = char;
+                    digits[i].classList.add('filled');
+                }
+            });
+            if (pasted.length > 0) {
+                digits[Math.min(pasted.length, 5)].focus();
+            }
+            updateVerifyButton();
+        });
+    });
+
+    // Focus first digit
+    digits[0].focus();
+
+    function updateVerifyButton() {
+        const otp = getOTPValue();
+        verifyBtn.disabled = otp.length !== 6;
+    }
+
+    function getOTPValue() {
+        return Array.from(digits).map(d => d.value).join('');
+    }
+
+    // ── Timer ────────────────────────────────────────────
+    let timeLeft = 300; // 5 minutes
+    const timerDisplay = document.getElementById('otp-timer-display');
+
+    const timerInterval = setInterval(() => {
+        timeLeft--;
+        const mins = Math.floor(timeLeft / 60);
+        const secs = timeLeft % 60;
+        timerDisplay.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+
+        if (timeLeft <= 60) {
+            timerDisplay.classList.add('expiring');
+        }
+
+        if (timeLeft <= 0) {
+            clearInterval(timerInterval);
+            timerDisplay.textContent = '0:00';
+            showAlert(otpAlert, 'OTP has expired. Please request a new one.', 'error');
+            verifyBtn.disabled = true;
+            digits.forEach(d => {
+                d.disabled = true;
+                d.classList.add('error');
+            });
+        }
+    }, 1000);
+
+    // ── Verify OTP ───────────────────────────────────────
+    document.getElementById('otp-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const otp = getOTPValue();
+        if (otp.length !== 6) return;
+
+        setLoading(verifyBtn, verifyBtnText, true, 'Verifying...');
+
+        try {
+            const res = await apiPost('/api/verify-otp', { user_id: userId, otp });
+            const data = await res.json();
+
+            if (res.ok) {
+                clearInterval(timerInterval);
+
+                // Mark digits as success
+                digits.forEach(d => {
+                    d.classList.remove('filled');
+                    d.classList.add('success');
+                    d.disabled = true;
+                });
+
+                // Store token
+                if (data.token) {
+                    localStorage.setItem('token', data.token);
+                    localStorage.setItem('username', data.username);
+                }
+
+                showToast('Verified', 'Authentication successful. Redirecting...', 'success');
+
+                // Clean up session
+                sessionStorage.removeItem('pending_user_id');
+                sessionStorage.removeItem('pending_email');
+
+                setTimeout(() => window.location.href = '/dashboard', 1000);
+            } else {
+                // Shake the digits
+                digits.forEach(d => {
+                    d.classList.add('error');
+                    setTimeout(() => d.classList.remove('error'), 600);
+                });
+                showAlert(otpAlert, data.error || 'Verification failed.', 'error');
+            }
+        } catch (err) {
+            showAlert(otpAlert, 'Connection error. Please try again.', 'error');
+        } finally {
+            setLoading(verifyBtn, verifyBtnText, false, 'Verify Code');
+        }
+    });
+
+    // ── Resend OTP ───────────────────────────────────────
+    let resendCooldown = 0;
+
+    async function resendOTP() {
+        const resendBtn = document.getElementById('resend-btn');
+        const cooldownEl = document.getElementById('resend-cooldown');
+
+        resendBtn.disabled = true;
+
+        try {
+            const res = await apiPost('/api/resend-otp', { user_id: userId });
+            const data = await res.json();
+
+            if (res.ok) {
+                showToast('Sent', data.message, 'success');
+                
+                // Start 60-second cooldown
+                resendCooldown = 60;
+                cooldownEl.style.display = 'block';
+                cooldownEl.textContent = 'Resend in 60s';
+
+                const cooldownInterval = setInterval(() => {
+                    resendCooldown--;
+                    cooldownEl.textContent = `Resend in ${resendCooldown}s`;
+                    
+                    if (resendCooldown <= 0) {
+                        clearInterval(cooldownInterval);
+                        cooldownEl.style.display = 'none';
+                        resendBtn.disabled = false;
+                    }
+                }, 1000);
+
+                // Reset timer
+                timeLeft = 300;
+            } else {
+                showToast('Error', data.error || 'Could not resend OTP', 'error');
+                resendBtn.disabled = false;
+            }
+        } catch (err) {
+            showToast('Error', 'Connection error. Please try again.', 'error');
+            resendBtn.disabled = false;
+        }
+    }
+</script>
+{% endblock %}
